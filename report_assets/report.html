@@ -1,0 +1,771 @@
+<!DOCTYPE html><html><head><meta charset='utf-8'><style>
+@page {
+  size: A4;
+  margin: 15mm 16mm 17mm 16mm;
+  @bottom-center { content: counter(page) " / " counter(pages);
+                   font-family: "DejaVu Sans"; font-size: 8pt; color: #8794a6; }
+}
+body { font-family: "DejaVu Sans", sans-serif; font-size: 9.5pt; line-height: 1.42;
+       color: #1f2937; }
+h1 { font-size: 20pt; line-height: 1.2; margin: 0 0 4pt 0; color: #101828; }
+h2 { font-size: 13pt; margin: 14pt 0 6pt 0; color: #101828;
+     border-bottom: 1px solid #dce4ef; padding-bottom: 3pt; break-after: avoid; }
+h3 { font-size: 10.6pt; margin: 12pt 0 4pt 0; color: #1d4ed8; break-after: avoid; }
+p { margin: 0 0 6pt 0; text-align: justify; }
+ul, ol { margin: 0 0 6pt 0; padding-left: 15pt; }
+li { margin-bottom: 2.5pt; text-align: justify; }
+hr { border: none; border-top: 1px solid #e6ecf4; margin: 12pt 0; }
+table { width: 100%; border-collapse: collapse; margin: 6pt 0 9pt 0;
+        font-size: 7.9pt; }
+tr { break-inside: avoid; }
+thead { display: table-header-group; }
+th { background: #eef3f9; text-align: left; padding: 3.5pt 4pt; font-weight: 600;
+     border-bottom: 1px solid #c9d6e6; color: #101828; }
+td { padding: 3pt 4pt; border-bottom: 1px solid #eef2f7; vertical-align: top; }
+tr:nth-child(even) td { background: #fafcfe; }
+code { font-family: "DejaVu Sans Mono", monospace; font-size: 8.2pt;
+       background: #f2f6fb; padding: 0 2pt; border-radius: 2pt; }
+pre { background: #f6f9fd; border: 1px solid #e3ebf5; border-radius: 3pt;
+      padding: 6pt 8pt; font-size: 7.9pt; line-height: 1.35; overflow: hidden;
+      break-inside: avoid; }
+pre code { background: none; padding: 0; font-size: 7.9pt; }
+img { max-width: 100%; display: block; margin: 8pt auto 2pt auto; }
+blockquote { margin: 6pt 0; padding: 5pt 9pt; background: #f2f6fb;
+             border-left: 3px solid #2563eb; color: #374151; }
+a { color: #1d4ed8; text-decoration: none; }
+.toc { font-size: 9pt; }
+</style></head><body><h1>Hospital Emergency Room — Triage Simulator</h1>
+<p><strong>Course report — Modelling and Simulation of Discrete, Dynamic, Stochastic Systems</strong></p>
+<p><em>As of 2026-12-09 · Freebuff</em></p>
+<hr />
+<h2>1. Purpose of the project</h2>
+<p>An emergency room (ER) is a system where demand is random, service is random, and the
+order in which patients are served decides who is safe. This project builds a simulator
+of one ER, measures how long patients wait, and tests four ways to organise the work.</p>
+<p>The simulator answers five questions that a hospital manager would ask:</p>
+<ol>
+<li>How long does a critical patient wait, on average?</li>
+<li>How many doctors do we need?</li>
+<li>Is it better to add a doctor or to open a fast-track lane?</li>
+<li>How busy are the doctors (utilisation)?</li>
+<li>What share of critical patients is seen within 15 minutes?</li>
+</ol>
+<p>The project also checks the simulation against queueing theory, so the numbers are not
+only plausible but also correct within statistical error.</p>
+<hr />
+<h2>2. The system we model</h2>
+<h3>2.1 The physical flow</h3>
+<pre><code class="language-text">patient arrives  -&gt;  triage assigns severity  -&gt;  waits in a queue for that severity
+      -&gt;  a free doctor takes the patient  -&gt;  treatment  -&gt;  patient leaves
+</code></pre>
+<p>One arrival is one patient. One doctor is one server. A doctor treats one patient at a
+time. The doors do not close: patients keep arriving for the whole simulated period.</p>
+<h3>2.2 Rules of the model</h3>
+<table>
+<thead>
+<tr>
+<th>Rule</th>
+<th>Choice in the model</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Arrival process</td>
+<td>Poisson, rate λ = 18 patients/hour</td>
+<td>Arrivals are independent and happen at random (see §5)</td>
+</tr>
+<tr>
+<td>Interarrival time</td>
+<td>Exponential, mean 60/λ = 3.33 min</td>
+<td>Direct consequence of the Poisson process</td>
+</tr>
+<tr>
+<td>Severity mix</td>
+<td>Critical 10 %, Urgent 30 %, Mild 60 %</td>
+<td>Given in the course case</td>
+</tr>
+<tr>
+<td>Service time</td>
+<td>Exponential, mean 12 / 8 / 5 min per severity</td>
+<td>Random treatment duration; exponential keeps the model Markovian</td>
+</tr>
+<tr>
+<td>Doctors</td>
+<td>c = 3, identical, one patient at a time</td>
+<td>Given in the course case</td>
+</tr>
+<tr>
+<td>Priority</td>
+<td>Non-preemptive: 1 Critical, 2 Urgent, 3 Mild</td>
+<td>A doctor never interrupts a treatment</td>
+</tr>
+<tr>
+<td>Order inside a level</td>
+<td>First in, first out (FIFO)</td>
+<td>Fair between patients of equal severity</td>
+</tr>
+<tr>
+<td>Run length</td>
+<td>8 h by default, 24 h or 72 h for statistics</td>
+<td>One shift for the demo; longer runs for reliable means</td>
+</tr>
+<tr>
+<td>Random seed</td>
+<td>42 by default</td>
+<td>The same seed gives exactly the same run</td>
+</tr>
+</tbody>
+</table>
+<p>The load is ρ = λ / (c · μ). With the weighted mean service time
+E[S] = 0.10×12 + 0.30×8 + 0.60×5 = 6.6 min, one doctor serves
+μ = 60 / 6.6 = 9.09 patients/hour, so</p>
+<p>ρ = 18 / (3 × 9.09) = 0.66.</p>
+<p>ρ &lt; 1 means the system is stable: the queue does not grow without limit. This is the
+first check before any simulation result can be trusted.</p>
+<h3>2.3 What each part of the program represents</h3>
+<table>
+<thead>
+<tr>
+<th>File / object</th>
+<th>Represents</th>
+<th>Content</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>patient.py</code> — <code>Patient</code></td>
+<td>One patient</td>
+<td>Id, arrival time, severity, sampled service time, state, start and end of treatment, doctor who treated him</td>
+</tr>
+<tr>
+<td><code>patient.py</code> — <code>SEVERITIES</code></td>
+<td>The triage scale</td>
+<td>1 Critical, 2 Urgent, 3 Mild</td>
+</tr>
+<tr>
+<td><code>doctor.py</code> — <code>Doctor</code></td>
+<td>One doctor (a server)</td>
+<td>Id, role (general or fast-track), state idle/busy, current patient, busy time, number treated</td>
+</tr>
+<tr>
+<td><code>simulation.py</code> — <code>EmergencyRoom</code></td>
+<td>The whole ER</td>
+<td>SimPy environment, random generator, three queues, the doctors, counters, timeline</td>
+</tr>
+<tr>
+<td><code>_arrival_process</code></td>
+<td>The front door</td>
+<td>Draws the next arrival time and the severity, creates the patient</td>
+</tr>
+<tr>
+<td><code>_doctor_process</code></td>
+<td>The treatment loop</td>
+<td>Ask the queue for a patient, treat for the sampled time, update the counters</td>
+</tr>
+<tr>
+<td><code>_next_patient</code></td>
+<td>The triage rule</td>
+<td>Chooses by severity, FIFO inside one severity; FIFO scenario ignores severity</td>
+</tr>
+<tr>
+<td><code>_abandon_watch</code></td>
+<td>Optional leaving rule</td>
+<td>A mild patient gives up after N minutes of waiting</td>
+</tr>
+<tr>
+<td><code>_advance</code></td>
+<td>The clock</td>
+<td>Moves simulated time forward and integrates queue length over time</td>
+</tr>
+<tr>
+<td><code>statistics.py</code> — <code>build_result</code></td>
+<td>The measurement instrument</td>
+<td>Turns a finished run into waiting times, percentiles, queue lengths, utilisation</td>
+</tr>
+<tr>
+<td><code>theory.py</code> — <code>mmc_metrics</code></td>
+<td>The mathematical reference</td>
+<td>Exact M/M/c formulas (Erlang C) used to validate the simulator</td>
+</tr>
+<tr>
+<td><code>experiments.py</code></td>
+<td>The laboratory</td>
+<td>Runs the four scenarios and the validation, prints tables</td>
+</tr>
+<tr>
+<td><code>gui.py</code></td>
+<td>The dashboard</td>
+<td>Sliders, live ward view, indicators, charts, run comparison</td>
+</tr>
+</tbody>
+</table>
+<h3>2.4 Severity, targets and indicators</h3>
+<p>Each severity has a waiting-time target taken from triage practice: Critical ≤ 15 min,
+Urgent ≤ 45 min, Mild ≤ 90 min. The main indicators are:</p>
+<ul>
+<li><strong>Average waiting time (Wq)</strong> — minutes between arrival and the start of treatment.
+  Only treated patients enter this average.</li>
+<li><strong>Maximum and 95th-percentile wait</strong> — the tail, which matters more than the mean for
+  critical care.</li>
+<li><strong>Time in system (W)</strong> — waiting time plus treatment time.</li>
+<li><strong>Average queue length (Lq)</strong> and <strong>average number in system (L)</strong> — time-weighted, so a
+  long queue that lasts one minute counts less than a short queue that lasts an hour.</li>
+<li><strong>Utilisation</strong> — busy doctor time divided by (number of doctors × run length).</li>
+<li><strong>Compliance</strong> — share of patients of that severity who started treatment inside the
+  target.</li>
+<li><strong>Throughput</strong> — treated patients per hour.</li>
+<li><strong>Abandonment rate</strong> — share of patients who left before treatment (optional rule).</li>
+</ul>
+<hr />
+<h2>3. Tools used</h2>
+<table>
+<thead>
+<tr>
+<th>Tool</th>
+<th>Version</th>
+<th>Role in the project</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Python 3</td>
+<td>3.x</td>
+<td>Language for the model, the analysis and the GUI</td>
+</tr>
+<tr>
+<td>SimPy</td>
+<td>4.1.2</td>
+<td>Discrete-event simulation engine: processes, timeouts, events, resource waiting</td>
+</tr>
+<tr>
+<td>CustomTkinter</td>
+<td>6.0.0</td>
+<td>Modern-looking desktop interface (sliders, cards, tables)</td>
+</tr>
+<tr>
+<td>Matplotlib</td>
+<td>3.6+</td>
+<td>The two live charts (queue by severity, cumulative average wait)</td>
+</tr>
+<tr>
+<td>NumPy</td>
+<td>1.23+</td>
+<td>Numeric support under Matplotlib</td>
+</tr>
+<tr>
+<td><code>random.Random</code></td>
+<td>standard library</td>
+<td>Seeded random numbers: exponential arrivals, severities, service times</td>
+</tr>
+<tr>
+<td><code>dataclasses</code> / <code>enum</code></td>
+<td>standard library</td>
+<td>Clean input configuration and patient/doctor states</td>
+</tr>
+<tr>
+<td><code>argparse</code></td>
+<td>standard library</td>
+<td>Console options (<code>--cli</code>, <code>--doctors</code>, <code>--lambda-rate</code>, <code>--hours</code>, <code>--seed</code>)</td>
+</tr>
+</tbody>
+</table>
+<p>Why SimPy: the ER is a discrete-event system. Nothing changes between events. SimPy
+models exactly that: a clock jumps from event to event (arrival, start of treatment,
+end of treatment, abandonment). A time-step simulation would waste time on quiet
+minutes and could miss two events in the same minute. SimPy also handles the waiting
+room naturally: idle doctors sleep on an event and wake when a patient arrives.</p>
+<p>Why a GUI on top of a batch engine: the engine runs the whole 8 h in a fraction of a
+second and records a timeline. The interface then plays this timeline back, so the
+animation can be paused, restarted and sped up without changing the statistics. The
+figures on screen are the final figures, not a running approximation that drifts.</p>
+<hr />
+<h2>4. Method</h2>
+<h3>4.1 Discrete-event simulation</h3>
+<p>The simulation keeps a list of pending events ordered by time. It repeats: take the
+earliest event, move the clock to it, change the state, schedule the next events. The
+events are:</p>
+<ul>
+<li><strong>arrival</strong> — schedule the next arrival, draw severity and service time, join a queue;</li>
+<li><strong>start of treatment</strong> — a free doctor takes the highest-priority patient;</li>
+<li><strong>end of treatment</strong> — free the doctor, record the wait, wake the doctor for the next patient;</li>
+<li><strong>abandonment</strong> — a mild patient leaves if the optional rule is active.</li>
+</ul>
+<h3>4.2 Time-weighted averages</h3>
+<p>Queue length changes only at events. The model integrates it: at each clock move it adds
+(duration × current queue length). Division by the run length gives the true
+time-average, not an average of samples. This also makes Little's law hold:
+L = λ · W and Lq = λ · Wq, which is a second, independent check of the results.</p>
+<h3>4.3 Replications and confidence intervals</h3>
+<p>One 8 h run is one sample. All comparison figures in this report come from <strong>10
+independent replications</strong> with seeds 42 to 51, and the validation uses 72 h runs. The
+confidence interval is the normal approximation:</p>
+<p>mean ± 1.96 · s / √n</p>
+<p>A difference smaller than this interval is not a real difference.</p>
+<h3>4.4 Validation against theory</h3>
+<p>To compare with theory the model must be a pure M/M/c queue. The simulator therefore has
+a mode that (a) disables priority (FIFO) and (b) gives every patient the same exponential
+service with mean 6.6 min. Then λ, μ and c have the textbook meaning and Erlang C gives
+exact values for Wq, Lq, P(wait) and W.</p>
+<hr />
+<h2>5. Why we used the Poisson distribution</h2>
+<h3>5.1 The assumption</h3>
+<p>Patients do not book a time. They arrive independently, and the chance of an arrival in
+the next minute does not depend on how long the ER has been quiet. This is the textbook
+description of a <strong>Poisson process</strong>:</p>
+<ul>
+<li>arrivals in disjoint time intervals are independent;</li>
+<li>the number of arrivals in an interval of length t is Poisson with mean λt;</li>
+<li>the time between two arrivals is exponential with mean 1/λ.</li>
+</ul>
+<p>So the Poisson distribution describes <em>counts</em> (how many patients in an hour) and the
+exponential distribution describes <em>gaps</em> (minutes until the next patient). The program
+draws gaps directly with <code>rng.expovariate(1/mean_interarrival)</code>.</p>
+<h3>5.2 Why it is the right choice here</h3>
+<ol>
+<li><strong>It matches reality for walk-in demand.</strong> An ER has no appointment schedule. Each
+   patient decides to come on his own. A large number of independent, rare decisions
+   produces a Poisson count.</li>
+<li><strong>It is the standard model in the course.</strong> Queueing theory is built on it, so the
+   same assumptions let us compare the simulation with exact formulas. If we used a
+   different arrival law, the M/M/c check would be impossible.</li>
+<li><strong>It is memoryless, and that keeps the model simple and honest.</strong> The memoryless
+   property means the state of the system is fully described by the number of patients
+   waiting and the number being treated. We do not need to know when each patient
+   arrived to predict the future. The same holds for exponential service times. Without
+   this property we would need to store the age of every patient.</li>
+<li><strong>It makes the load calculation exact.</strong> With Poisson arrivals, ρ = λ/(cμ) is not an
+   approximation but the true long-run fraction of busy time — which is exactly what the
+   utilisation counter measures.</li>
+<li><strong>It lets us superpose streams.</strong> If the three severity classes each arrive as a
+   Poisson process, their sum is again Poisson. We can therefore draw all arrivals from
+   one process (λ = 18) and then split them by the 10/30/60 mix.</li>
+<li><strong>It is the "worst case" in one useful sense.</strong> Exponential service has a high
+   variability (coefficient of variation 1). Real treatment times are often less
+   variable. A model with exponential service therefore tends to overstate queues
+   rather than hide them, which is the safe direction for a safety-critical system.</li>
+</ol>
+<h3>5.3 What this choice costs</h3>
+<p>The Poisson assumption is strict: it forbids rush hours, batched arrivals (one ambulance
+with three patients), seasonality (Friday night) and appointments. The model has no
+time-varying λ. Section 9 lists this as a limitation.</p>
+<hr />
+<h2>6. Findings</h2>
+<h3>6.1 The four scenarios</h3>
+<p>10 replications, 8 h each, λ = 18/h, 3 doctors, seed base 42. Wq is the average wait in
+minutes; C≤15, U≤45, M≤90 are the shares seen within the targets.</p>
+<table>
+<thead>
+<tr>
+<th>Scenario</th>
+<th>Arrived</th>
+<th>Treated</th>
+<th>Wq</th>
+<th>Critical</th>
+<th>Urgent</th>
+<th>Mild</th>
+<th>Util %</th>
+<th>C≤15 %</th>
+<th>Max queue</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A. FIFO, no priority</td>
+<td>142</td>
+<td>140</td>
+<td>2.6</td>
+<td>2.7</td>
+<td>2.8</td>
+<td>2.5</td>
+<td>64.2</td>
+<td>93.4</td>
+<td>6</td>
+</tr>
+<tr>
+<td>B. Priority triage</td>
+<td>142</td>
+<td>140</td>
+<td>2.8</td>
+<td><strong>1.2</strong></td>
+<td>1.6</td>
+<td>3.8</td>
+<td>64.1</td>
+<td><strong>96.8</strong></td>
+<td>7</td>
+</tr>
+<tr>
+<td>C. Fast-track lane</td>
+<td>142</td>
+<td>135</td>
+<td>17.8</td>
+<td>2.4</td>
+<td>4.3</td>
+<td>26.5</td>
+<td>62.1</td>
+<td>93.2</td>
+<td>13</td>
+</tr>
+<tr>
+<td>D. Priority + 1 doctor</td>
+<td>142</td>
+<td>141</td>
+<td><strong>0.6</strong></td>
+<td><strong>0.4</strong></td>
+<td>0.5</td>
+<td>0.7</td>
+<td>48.2</td>
+<td><strong>97.4</strong></td>
+<td>4</td>
+</tr>
+</tbody>
+</table>
+<p><img alt="Average waiting time per severity in the four scenarios" src="report_assets/fig1_scenarios.png" /></p>
+<p><em>Figure 1 — Average wait per severity. Priority triage (B) protects critical patients; the fast-track lane (C) leaves mild patients waiting 26.5 min.</em></p>
+<p>Reading the table:</p>
+<ul>
+<li><strong>Priority triage more than halves the critical wait</strong> (2.7 → 1.2 min) and raises
+  compliance from 93.4 % to 96.8 %. The price is paid by mild patients: their wait rises
+  from 2.5 to 3.8 min. That trade is the whole point of triage.</li>
+<li><strong>The fast-track lane fails at this load.</strong> With only three doctors, one doctor is
+  reserved for mild patients and two must cover 40 % of the demand (critical + urgent).
+  The mild queue explodes to 26.5 min and 10 % of mild patients miss the 90 min target.
+  A fast-track lane needs spare capacity; it is not free.</li>
+<li><strong>One extra doctor beats every reorganisation.</strong> Scenario D cuts every wait to under
+  one minute and still leaves 48 % idle capacity. At ρ = 0.66 the ER is already
+  comfortable; the extra doctor turns a good service into an excellent one, at a cost.</li>
+</ul>
+<h3>6.2 How many doctors are needed</h3>
+<p>Priority triage, 24 h runs, 10 replications. Criterion: at least 95 % of critical
+patients treated within 15 min.</p>
+<table>
+<thead>
+<tr>
+<th>c</th>
+<th>ρ at λ = 18</th>
+<th>Critical wait (min)</th>
+<th>C≤15 %</th>
+<th>Util %</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>1.98</td>
+<td>14.55</td>
+<td>65.3</td>
+<td>99.2</td>
+</tr>
+<tr>
+<td>2</td>
+<td>0.99</td>
+<td>3.94</td>
+<td>94.8</td>
+<td>95.0</td>
+</tr>
+<tr>
+<td>3</td>
+<td>0.66</td>
+<td>1.33</td>
+<td>98.7</td>
+<td>67.4</td>
+</tr>
+<tr>
+<td>4</td>
+<td>0.49</td>
+<td>0.42</td>
+<td>98.9</td>
+<td>50.6</td>
+</tr>
+<tr>
+<td>5</td>
+<td>0.40</td>
+<td>0.09</td>
+<td>98.9</td>
+<td>40.5</td>
+</tr>
+</tbody>
+</table>
+<p><img alt="Critical wait against the number of doctors" src="report_assets/fig2_doctors.png" /></p>
+<p><em>Figure 2 — Critical average wait against the number of doctors, for three arrival rates. The curve is steep below three doctors and flat above it.</em></p>
+<p><strong>Answer: three doctors.</strong> Two doctors come close (94.8 %) but miss the 95 % target, and
+they run at 95 % utilisation — one absence or one busy hour and the queue explodes.
+Three doctors give 98.7 % compliance with a comfortable 67 % load. A fourth doctor adds
+almost nothing to critical care and drops utilisation to 51 %.</p>
+<p>The same sweep at a higher load:</p>
+<table>
+<thead>
+<tr>
+<th>λ (patients/h)</th>
+<th>ρ with c = 3</th>
+<th>Smallest c for 95 %</th>
+<th>Critical wait at that c</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>18</td>
+<td>0.66</td>
+<td>3</td>
+<td>1.33 min (98.7 %)</td>
+</tr>
+<tr>
+<td>24</td>
+<td>0.88</td>
+<td>3</td>
+<td>2.05 min (98.2 %)</td>
+</tr>
+<tr>
+<td>30</td>
+<td>1.10</td>
+<td>3</td>
+<td>2.77 min (98.0 %)</td>
+</tr>
+</tbody>
+</table>
+<p>Priority triage is strong: critical patients stay under 3 min even when the ER is
+overloaded. But at λ = 30 the <em>overall</em> average wait is 104 min, because the queue of
+mild patients grows without limit (ρ &gt; 1). A good critical wait does not mean a healthy
+ER.</p>
+<h3>6.3 Validation against M/M/c theory</h3>
+<p>FIFO, identical exponential service, 72 h runs, 10 replications, 95 % interval on Wq.</p>
+<table>
+<thead>
+<tr>
+<th>Case</th>
+<th>ρ</th>
+<th>Wq sim</th>
+<th>±95 %</th>
+<th>Wq theory</th>
+<th>Error</th>
+<th>Lq sim</th>
+<th>Lq theory</th>
+<th>P(wait) sim</th>
+<th>P(wait) theory</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>c=3, λ=18</td>
+<td>0.660</td>
+<td>3.23</td>
+<td>0.57</td>
+<td>2.82</td>
+<td>+14.6 %</td>
+<td>0.983</td>
+<td>0.845</td>
+<td>0.459</td>
+<td>0.435</td>
+</tr>
+<tr>
+<td>c=3, λ=22</td>
+<td>0.807</td>
+<td>9.05</td>
+<td>2.24</td>
+<td>7.49</td>
+<td>+20.8 %</td>
+<td>3.365</td>
+<td>2.746</td>
+<td>0.680</td>
+<td>0.658</td>
+</tr>
+<tr>
+<td>c=2, λ=12</td>
+<td>0.660</td>
+<td>6.15</td>
+<td>0.97</td>
+<td>5.09</td>
+<td>+20.8 %</td>
+<td>1.251</td>
+<td>1.019</td>
+<td>0.556</td>
+<td>0.525</td>
+</tr>
+</tbody>
+</table>
+<p><img alt="Simulated average wait against M/M/c theory" src="report_assets/fig3_validation.png" /></p>
+<p><em>Figure 3 — Simulated average wait (bar with 95 % interval) against the exact M/M/c value. The bars follow theory and the interval covers it in two of the three cases.</em></p>
+<p>The simulated means follow the theoretical curve in the right order and with the right
+magnitude: more load means a longer wait, and a lower c at the same ρ means a longer
+wait. The interval contains the theoretical value in two of the three cases. In all
+three cases the simulated wait is 15–20 % above theory. That bias is consistent in sign,
+so it is not only noise; §9 treats it as an open point to check.</p>
+<h3>6.4 What happens when mild patients give up</h3>
+<p>Overloaded ER (λ = 30/h, c = 3, 24 h, 10 replications):</p>
+<table>
+<thead>
+<tr>
+<th>Rule</th>
+<th>Mild wait</th>
+<th>Abandonment</th>
+<th>Max queue</th>
+<th>Treated</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Never leave</td>
+<td>200.7 min</td>
+<td>0 %</td>
+<td>126</td>
+<td>607</td>
+</tr>
+<tr>
+<td>Leave after 30 min</td>
+<td>13.9 min</td>
+<td>19.1 %</td>
+<td>22</td>
+<td>580</td>
+</tr>
+<tr>
+<td>Leave after 60 min</td>
+<td>33.2 min</td>
+<td>16.0 %</td>
+<td>32</td>
+<td>595</td>
+</tr>
+</tbody>
+</table>
+<p>Abandonment is a safety valve. It shortens the visible queue a lot and slightly reduces
+the number treated, because the patients who leave would have used doctor time. The
+model shows the trade but cannot say whether that loss is acceptable — that is a
+management decision.</p>
+<h3>6.5 The GUI</h3>
+<p>The dashboard shows the waiting room (one dot per waiting patient), one card per doctor
+with his current patient, the indicators, and two charts: queue length by severity and
+cumulative average wait. Sliders change λ, c, the run length, the severity mix and the
+playback speed. A "Compare runs &amp; answers" card saves results, compares the four options
+at the current load, and searches for the number of doctors that reaches the 95 %
+target.</p>
+<hr />
+<h2>7. Answers to the course questions</h2>
+<table>
+<thead>
+<tr>
+<th>Question</th>
+<th>Answer at the given data (λ = 18/h, c = 3, priority)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Average wait for critical patients</td>
+<td><strong>1.2 min</strong> over 10 × 8 h runs (1.33 min over 24 h runs)</td>
+</tr>
+<tr>
+<td>How many doctors are needed</td>
+<td><strong>3.</strong> Two give 94.8 % compliance, just below the 95 % target</td>
+</tr>
+<tr>
+<td>Add a doctor, or a fast-track lane?</td>
+<td><strong>Add a doctor.</strong> A fourth doctor cuts the critical wait to 0.4 min; a fast-track lane with only three doctors makes mild patients wait 26.5 min</td>
+</tr>
+<tr>
+<td>Utilisation</td>
+<td><strong>64 %</strong> with 3 doctors, 48 % with 4</td>
+</tr>
+<tr>
+<td>Critical patients treated within 15 min</td>
+<td><strong>96.8 %</strong> (8 h runs), 98.7 % (24 h runs)</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2>8. Relevance to the course</h2>
+<p>The project exercises the whole chain of a simulation study:</p>
+<ul>
+<li><strong>System identification</strong> — discrete, dynamic, stochastic, with queues and priorities.</li>
+<li><strong>Model construction</strong> — entities (patient, doctor), events, resources, state variables,
+  and a clear rule for each transition.</li>
+<li><strong>Random number generation</strong> — one seeded generator, exponential variates, the same
+  seed giving the same run (reproducibility).</li>
+<li><strong>Input modelling</strong> — Poisson arrivals, exponential service, a discrete severity
+  distribution; the assumptions stated and justified.</li>
+<li><strong>Performance evaluation</strong> — Wq, W, Lq, L, utilisation, percentiles, throughput.</li>
+<li><strong>Result analysis</strong> — replications, confidence intervals, comparison of alternatives.</li>
+<li><strong>Validation</strong> — comparison with exact M/M/c results, plus Little's law as a
+  consistency check.</li>
+<li><strong>Sensitivity analysis</strong> — λ from 18 to 30, c from 1 to 8, the four scenarios.</li>
+<li><strong>Decision support</strong> — the output is a recommendation with a cost (doctors) and a
+  benefit (waiting time, compliance).</li>
+</ul>
+<hr />
+<h2>9. Gaps and limitations</h2>
+<p><strong>Model scope</strong></p>
+<ol>
+<li><strong>One station only.</strong> Real patients also see a triage nurse, a laboratory, imaging and
+   admission. Each of these is a queue. The model stops at "treatment finished".</li>
+<li><strong>No walking, no beds, no equipment.</strong> The only limited resource is the doctor.</li>
+<li><strong>All doctors are identical.</strong> No junior/senior difference, no speciality, no shift
+   change, no breaks, no absence.</li>
+<li><strong>Triage is instant and always correct.</strong> Mis-triage, which is a real safety issue, is
+   not modelled.</li>
+<li><strong>No reneging except the optional mild rule.</strong> In reality patients of every severity
+   leave, and they leave more often when the wait is long (state-dependent behaviour).</li>
+<li><strong>No batching.</strong> One ambulance with three patients, or a mass-casualty event, would
+   break the Poisson assumption.</li>
+<li><strong>λ is constant.</strong> No day/night pattern, no weekend peak, no season.</li>
+<li><strong>Non-preemptive priority only.</strong> A doctor never stops a mild treatment to take a
+   critical patient. Real ERs sometimes do.</li>
+<li><strong>No cost model.</strong> "Add a doctor" is compared on waiting time only. A salary per hour
+   against minutes saved would turn the result into a real recommendation.</li>
+</ol>
+<p><strong>Statistical limits</strong></p>
+<ol start="10">
+<li><strong>The 8 h default is too short for stable averages.</strong> A run starts empty, so the
+    first hour is not typical, and patients still waiting at the end are not counted in
+    the averages. This biases short runs, especially at high load. The report therefore
+    uses 24 h and 72 h runs; the GUI uses 8 h for speed.</li>
+<li><strong>Compliance counts all arrivals, not only treated patients.</strong> A patient still
+    waiting when the run ends counts as "not seen within target", so compliance never
+    reaches 100 % even with eight doctors (it stops near 99 %). This makes the indicator
+    slightly pessimistic and makes the 95 % criterion a little harder.</li>
+<li><strong>Ten replications are few.</strong> The intervals are wide (e.g. ±2.24 min on a 9 min
+    mean). More replications would sharpen the comparison between scenarios.</li>
+<li><strong>The 15–20 % gap against M/M/c is unexplained.</strong> The direction is consistent, which
+    suggests a systematic effect (start-up period, or correlation inside one long run
+    that makes the confidence interval too narrow) rather than pure chance. Until it is
+    explained, the simulator should be read as <em>slightly pessimistic</em> on waiting times,
+    not as an exact match to theory.</li>
+<li><strong>One run per replication for the scenario table.</strong> The 8 h scenario runs are
+    aggregated over 10 replications, but the per-severity percentiles come from pooled
+    patients, not from a proper batch-means analysis.</li>
+<li><strong>Warm-up is not removed.</strong> No data is discarded at the start of a run.</li>
+</ol>
+<p><strong>Software limits</strong></p>
+<ol start="16">
+<li><strong>The GUI plays a recording.</strong> The simulation finishes before the animation starts.
+    It is a visualisation of a run, not a live model that reacts to events as they
+    happen. This is a deliberate choice for speed and consistency, but it means the user
+    cannot intervene during a run.</li>
+<li><strong>The comparison table keeps only the last five saved runs,</strong> and the saved results
+    are lost when the application closes.</li>
+<li><strong>No export.</strong> Results can be read on screen or printed with <code>--cli</code>, but there is no
+    CSV or PDF export of a run.</li>
+<li><strong>Single machine, single process.</strong> No parallel replications and no distributed runs.</li>
+<li><strong>Only three severity levels and one severity mix rule.</strong> The mix is fixed per run;
+    it cannot change during the day.</li>
+</ol>
+<hr />
+<h2>10. Possible improvements</h2>
+<ol>
+<li>Add a warm-up period and use the method of independent replications with a fixed
+   number of arrivals, then re-check the M/M/c gap.</li>
+<li>Replace exponential service with a log-normal or empirical distribution and measure
+   the sensitivity of the results to that choice.</li>
+<li>Add a time-varying arrival rate (piecewise λ per hour) to model the evening peak.</li>
+<li>Add a second station (triage or imaging) and study the two-stage queue.</li>
+<li>Add a cost per doctor-hour and a cost per minute of critical waiting, then optimise.</li>
+<li>Add preemption for critical patients and compare it with the current rule.</li>
+<li>Export the tables to CSV and let the report be regenerated from one command.</li>
+</ol>
+<hr />
+<h2>11. How to run the project</h2>
+<pre><code class="language-bash">python3 -m venv --system-site-packages .venv
+.venv/bin/pip install -r requirements.txt
+
+.venv/bin/python main.py                    # dashboard
+.venv/bin/python main.py --cli              # one run in the terminal
+.venv/bin/python experiments.py --reps 10   # scenario table + validation
+</code></pre>
+<p>Options: <code>--scenario {fifo,priority,fast_track}</code>, <code>--doctors</code>, <code>--lambda-rate</code>,
+<code>--hours</code>, <code>--seed</code>, <code>--abandon-after</code>.</p></body></html>
