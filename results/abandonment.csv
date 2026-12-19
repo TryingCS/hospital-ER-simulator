@@ -1,0 +1,4 @@
+rule,abandon_after_min,mild_wait,abandonment_pct,max_queue,treated,lambda,doctors,hours,reps
+Never leave,,200.742676,0.0,126.3,607.1,30.0,3,24.0,10
+Leave after 30 min,30.0,13.945864,19.065222,22.3,579.7,30.0,3,24.0,10
+Leave after 60 min,60.0,33.154573,15.975412,32.4,595.4,30.0,3,24.0,10

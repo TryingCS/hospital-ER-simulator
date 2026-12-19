@@ -14,6 +14,7 @@ import bisect
 import time as _time
 import tkinter as tk
 from dataclasses import replace
+from tkinter import filedialog, messagebox
 
 import matplotlib
 
@@ -37,6 +38,7 @@ from patient import (  # noqa: E402
     SEVERITY_LABELS,
     URGENT,
 )
+from experiments import write_csv  # noqa: E402
 from simulation import EmergencyRoom  # noqa: E402
 from statistics import build_result  # noqa: E402
 
@@ -68,6 +70,20 @@ SHORT_SCENARIO = {
     SCENARIO_PRIORITY: "Priority",
     SCENARIO_FAST_TRACK: "Fast-track",
 }
+
+
+def comparison_csv_rows(rows: list[dict]) -> list[dict]:
+    """Turn the saved comparison rows into CSV columns with clear names."""
+    return [
+        {
+            "run": row["label"],
+            "avg_wait_min": row["avg"],
+            "critical_wait_min": row["crit"],
+            "utilisation_pct": row["util"],
+            "critical_within_15min_pct": row["comp"],
+        }
+        for row in rows
+    ]
 
 
 class ERApp(ctk.CTk):
@@ -356,6 +372,10 @@ class ERApp(ctk.CTk):
                       width=130, fg_color=CARD_ALT, hover_color=BORDER, text_color=TEXT,
                       border_width=1, border_color=BORDER,
                       font=ctk.CTkFont(size=12)).pack(side="left")
+        ctk.CTkButton(controls, text="Export CSV", command=self.export_runs, height=30,
+                      width=110, fg_color=CARD_ALT, hover_color=BORDER, text_color=TEXT,
+                      border_width=1, border_color=BORDER,
+                      font=ctk.CTkFont(size=12)).pack(side="left", padx=(6, 0))
         ctk.CTkButton(controls, text="Clear", command=self.clear_runs, height=30,
                       width=70, fg_color="transparent", hover_color=CARD_ALT,
                       text_color=MUTED, border_width=1, border_color=BORDER,
@@ -675,6 +695,20 @@ class ERApp(ctk.CTk):
                 f"Even 8 doctors do not keep 95 % of critical patients within 15 min "
                 f"at {base.arrival_rate:.0f} patients/h with {scenario}.")
         self._refresh_compare()
+
+    def export_runs(self):
+        if not self.compare_rows:
+            messagebox.showinfo("Export CSV", "No runs saved yet. Save a run first.", parent=self)
+            return
+        path = filedialog.asksaveasfilename(
+            parent=self, title="Export saved runs", defaultextension=".csv",
+            initialfile="saved_runs.csv",
+            filetypes=[("CSV file", "*.csv"), ("All files", "*.*")])
+        if not path:
+            return
+        rows = comparison_csv_rows(self.compare_rows)
+        write_csv(path, rows)
+        messagebox.showinfo("Export CSV", f"Saved {len(rows)} runs to {path}", parent=self)
 
     def clear_runs(self):
         self.compare_rows = []

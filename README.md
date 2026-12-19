@@ -18,7 +18,19 @@ python3 -m venv --system-site-packages .venv
 .venv/bin/pip install -r requirements.txt
 ```
 
-Dependencies: `simpy` (engine), `customtkinter` (GUI), `matplotlib` + `numpy`.
+## Report
+
+`REPORT.md` is the course report. Its data tables are generated: the build
+command runs the experiments in `experiments.py`, writes `results/scenarios.csv`,
+`results/doctors_sweep.csv`, `results/validation.csv` and
+`results/abandonment.csv`, draws `report_assets/fig1..3.png` from those files,
+replaces the table text between the `<!-- BEGIN name -->` / `<!-- END name -->`
+markers in `REPORT.md`, and writes `REPORT.pdf` with WeasyPrint. The prose in
+`REPORT.md` is written by hand; the tables inside the markers must not be edited
+by hand.
+
+Dependencies: `simpy` (engine), `customtkinter` (GUI), `matplotlib` + `numpy`,
+`markdown` + `weasyprint` (PDF report only).
 
 ## Usage
 
@@ -27,6 +39,9 @@ Dependencies: `simpy` (engine), `customtkinter` (GUI), `matplotlib` + `numpy`.
 .venv/bin/python main.py --cli           # one run, printed in the terminal
 .venv/bin/python main.py --cli --scenario fifo --doctors 4 --hours 24
 .venv/bin/python experiments.py --reps 5 # scenario table + M/M/c validation
+.venv/bin/python experiments.py --csv results   # same, and export the four report tables to CSV
+.venv/bin/python build_report.py        # run experiments -> results/*.csv -> charts -> tables -> REPORT.pdf
+.venv/bin/python build_report.py --from-csv     # rebuild charts, tables and PDF without running the simulation
 ```
 
 Useful `main.py` options: `--scenario {fifo,priority,fast_track}`, `--doctors`,
@@ -114,6 +129,11 @@ doctor.py       Doctor entity (idle / busy), utilisation
 simulation.py   SimPy model: arrivals, priority queues, doctors, abandonment
 statistics.py   performance indicators, confidence intervals, result object
 theory.py       M/M/c (Erlang C) formulas used for validation
-experiments.py  scenario comparison, validation tables, recommendation
+experiments.py  scenario comparison, validation, sweeps, CSV export
+build_report.py one command: experiments -> CSV -> charts -> report tables -> REPORT.pdf
 gui.py          CustomTkinter dashboard with matplotlib charts
+REPORT.md       course report (tables between BEGIN/END markers are generated)
+REPORT.pdf      generated report
+results/        generated CSV tables of the report
+report_assets/  generated charts (and the intermediate HTML)
 ```

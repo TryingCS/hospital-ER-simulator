@@ -77,7 +77,7 @@ first check before any simulation result can be trusted.
 | `_advance` | The clock | Moves simulated time forward and integrates queue length over time |
 | `statistics.py` — `build_result` | The measurement instrument | Turns a finished run into waiting times, percentiles, queue lengths, utilisation |
 | `theory.py` — `mmc_metrics` | The mathematical reference | Exact M/M/c formulas (Erlang C) used to validate the simulator |
-| `experiments.py` | The laboratory | Runs the four scenarios and the validation, prints tables |
+| `experiments.py` | The laboratory | Runs the four scenarios, validation and sweeps, prints tables, exports CSV |
 | `gui.py` | The dashboard | Sliders, live ward view, indicators, charts, run comparison |
 
 ### 2.4 Severity, targets and indicators
@@ -220,12 +220,14 @@ time-varying λ. Section 9 lists this as a limitation.
 10 replications, 8 h each, λ = 18/h, 3 doctors, seed base 42. Wq is the average wait in
 minutes; C≤15, U≤45, M≤90 are the shares seen within the targets.
 
+<!-- BEGIN scenarios -->
 | Scenario | Arrived | Treated | Wq | Critical | Urgent | Mild | Util % | C≤15 % | Max queue |
 |---|---|---|---|---|---|---|---|---|---|
 | A. FIFO, no priority | 142 | 140 | 2.6 | 2.7 | 2.8 | 2.5 | 64.2 | 93.4 | 6 |
 | B. Priority triage | 142 | 140 | 2.8 | **1.2** | 1.6 | 3.8 | 64.1 | **96.8** | 7 |
 | C. Fast-track lane | 142 | 135 | 17.8 | 2.4 | 4.3 | 26.5 | 62.1 | 93.2 | 13 |
 | D. Priority + 1 doctor | 142 | 141 | **0.6** | **0.4** | 0.5 | 0.7 | 48.2 | **97.4** | 4 |
+<!-- END scenarios -->
 
 ![Average waiting time per severity in the four scenarios](report_assets/fig1_scenarios.png)
 
@@ -249,6 +251,7 @@ Reading the table:
 Priority triage, 24 h runs, 10 replications. Criterion: at least 95 % of critical
 patients treated within 15 min.
 
+<!-- BEGIN doctors -->
 | c | ρ at λ = 18 | Critical wait (min) | C≤15 % | Util % |
 |---|---|---|---|---|
 | 1 | 1.98 | 14.55 | 65.3 | 99.2 |
@@ -256,6 +259,10 @@ patients treated within 15 min.
 | 3 | 0.66 | 1.33 | 98.7 | 67.4 |
 | 4 | 0.49 | 0.42 | 98.9 | 50.6 |
 | 5 | 0.40 | 0.09 | 98.9 | 40.5 |
+| 6 | 0.33 | 0.03 | 98.9 | 33.7 |
+| 7 | 0.28 | 0.00 | 98.9 | 28.9 |
+| 8 | 0.25 | 0.00 | 98.9 | 25.3 |
+<!-- END doctors -->
 
 ![Critical wait against the number of doctors](report_assets/fig2_doctors.png)
 
@@ -268,11 +275,13 @@ almost nothing to critical care and drops utilisation to 51 %.
 
 The same sweep at a higher load:
 
+<!-- BEGIN doctors-summary -->
 | λ (patients/h) | ρ with c = 3 | Smallest c for 95 % | Critical wait at that c |
 |---|---|---|---|
 | 18 | 0.66 | 3 | 1.33 min (98.7 %) |
 | 24 | 0.88 | 3 | 2.05 min (98.2 %) |
 | 30 | 1.10 | 3 | 2.77 min (98.0 %) |
+<!-- END doctors-summary -->
 
 Priority triage is strong: critical patients stay under 3 min even when the ER is
 overloaded. But at λ = 30 the *overall* average wait is 104 min, because the queue of
@@ -283,11 +292,13 @@ ER.
 
 FIFO, identical exponential service, 72 h runs, 10 replications, 95 % interval on Wq.
 
+<!-- BEGIN validation -->
 | Case | ρ | Wq sim | ±95 % | Wq theory | Error | Lq sim | Lq theory | P(wait) sim | P(wait) theory |
 |---|---|---|---|---|---|---|---|---|---|
 | c=3, λ=18 | 0.660 | 3.23 | 0.57 | 2.82 | +14.6 % | 0.983 | 0.845 | 0.459 | 0.435 |
 | c=3, λ=22 | 0.807 | 9.05 | 2.24 | 7.49 | +20.8 % | 3.365 | 2.746 | 0.680 | 0.658 |
 | c=2, λ=12 | 0.660 | 6.15 | 0.97 | 5.09 | +20.8 % | 1.251 | 1.019 | 0.556 | 0.525 |
+<!-- END validation -->
 
 ![Simulated average wait against M/M/c theory](report_assets/fig3_validation.png)
 
@@ -303,11 +314,13 @@ so it is not only noise; §9 treats it as an open point to check.
 
 Overloaded ER (λ = 30/h, c = 3, 24 h, 10 replications):
 
+<!-- BEGIN abandonment -->
 | Rule | Mild wait | Abandonment | Max queue | Treated |
 |---|---|---|---|---|
 | Never leave | 200.7 min | 0 % | 126 | 607 |
 | Leave after 30 min | 13.9 min | 19.1 % | 22 | 580 |
 | Leave after 60 min | 33.2 min | 16.0 % | 32 | 595 |
+<!-- END abandonment -->
 
 Abandonment is a safety valve. It shortens the visible queue a lot and slightly reduces
 the number treated, because the patients who leave would have used doctor time. The
@@ -409,8 +422,11 @@ The project exercises the whole chain of a simulation study:
     cannot intervene during a run.
 17. **The comparison table keeps only the last five saved runs,** and the saved results
     are lost when the application closes.
-18. **No export.** Results can be read on screen or printed with `--cli`, but there is no
-    CSV or PDF export of a run.
+18. **No export of a full run from the GUI.** The dashboard can export the saved
+    comparison rows to CSV (label, average wait, critical wait, utilisation and
+    critical compliance). It does not save the full result of one run, such as the
+    waits of each single patient. The report tables are exported to CSV by the
+    build command (`results/*.csv`), and `experiments.py --csv DIR` exports them too.
 19. **Single machine, single process.** No parallel replications and no distributed runs.
 20. **Only three severity levels and one severity mix rule.** The mix is fixed per run;
     it cannot change during the day.
@@ -427,7 +443,6 @@ The project exercises the whole chain of a simulation study:
 4. Add a second station (triage or imaging) and study the two-stage queue.
 5. Add a cost per doctor-hour and a cost per minute of critical waiting, then optimise.
 6. Add preemption for critical patients and compare it with the current rule.
-7. Export the tables to CSV and let the report be regenerated from one command.
 
 ---
 
@@ -440,7 +455,17 @@ python3 -m venv --system-site-packages .venv
 .venv/bin/python main.py                    # dashboard
 .venv/bin/python main.py --cli              # one run in the terminal
 .venv/bin/python experiments.py --reps 10   # scenario table + validation
+.venv/bin/python experiments.py --csv results   # also export the report tables to CSV
+.venv/bin/python build_report.py            # run experiments, CSV, charts, tables, PDF
 ```
+
+`build_report.py` is the one command for the report. It runs the experiments,
+writes the four tables to `results/*.csv`, draws the charts from those files,
+puts the tables into `REPORT.md`, and makes `REPORT.pdf`. It takes a minute or
+two. `--from-csv` rebuilds the charts, the tables and the PDF from the CSV files
+that are already there. The data tables in `REPORT.md` sit between
+`<!-- BEGIN name -->` and `<!-- END name -->` markers; the build command
+rewrites them, so do not edit them by hand.
 
 Options: `--scenario {fifo,priority,fast_track}`, `--doctors`, `--lambda-rate`,
 `--hours`, `--seed`, `--abandon-after`.

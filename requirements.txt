@@ -2,3 +2,6 @@ simpy>=4.1
 customtkinter>=5.2
 matplotlib>=3.6
 numpy>=1.23
+# report build only (build_report.py)
+markdown>=3.4
+weasyprint>=60
