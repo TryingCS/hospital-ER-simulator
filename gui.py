@@ -1,8 +1,10 @@
 """CustomTkinter dashboard for the hospital emergency room simulator.
 
-The simulation is run instantly when the parameters change, then played back
-from its recorded timeline so the controls, the ward view, the metrics and the
-charts stay in sync and can be paused, restarted or sped up at any time.
+The simulation does not start by itself. The user sets the parameters, then presses
+Start. The run is computed at once and played back from its recorded timeline, so
+the ward view, the metrics and the charts stay in sync and can be paused,
+restarted or sped up at any time. A change of settings after a run marks the run as
+old; the new settings apply at the next Start.
 
 The "Compare runs" card keeps earlier results, compares the scenario options at
 the current load and answers the main questions in plain words.
@@ -108,9 +110,9 @@ class ERApp(ctk.CTk):
         self.speed = 12.0
         self.current_time = 0.0
         self.doctor_cards_shown = 0
-        self._pending_restart = None
         self._chart_counter = 0
         self._generation = 0  # invalidates tick chains left over from a restart
+        self.stale = False  # True when the settings changed after the last run
 
         self.compare_rows: list[dict] = []
         self.answer_text = ""
@@ -128,8 +130,11 @@ class ERApp(ctk.CTk):
         self._sync_labels()
         self._refresh_compare()
 
+        self.play_button.configure(text="Start")
+        self.status_label.configure(text="Not started \u00b7 set the parameters, then press Start")
+        self.clock_label.configure(text="Clock: 0.00 h")
+
         self.protocol("WM_DELETE_WINDOW", self._on_close)
-        self.after(120, self.start)
 
     # ------------------------------------------------------------------ layout
     def _card(self, parent, title):
@@ -231,10 +236,12 @@ class ERApp(ctk.CTk):
         speed_row.pack(fill="x")
         self.speed_slider, self.speed_value = self._add_slider(
             speed_row, "Playback speed", 1, 120, 59, 12)
+        # Speed changes the playback only; it must not mark the run as old.
+        self.speed_slider.configure(command=lambda _value: self._sync_labels())
 
         buttons = ctk.CTkFrame(panel, fg_color="transparent")
         buttons.pack(fill="x", pady=(12, 4))
-        self.play_button = ctk.CTkButton(buttons, text="Pause", command=self.toggle_play,
+        self.play_button = ctk.CTkButton(buttons, text="Start", command=self.toggle_play,
                                          height=36, fg_color=ACCENT, hover_color=ACCENT_HOVER,
                                          text_color="#ffffff",
                                          font=ctk.CTkFont(size=13, weight="bold"))
@@ -443,21 +450,22 @@ class ERApp(ctk.CTk):
 
     def _on_control_change(self):
         self._sync_labels()
-        if self.simulation is None:
+        if self.simulation is None or self.stale:
             return
-        if self._pending_restart is not None:
-            self.after_cancel(self._pending_restart)
-        self._pending_restart = self.after(320, self._apply_pending_restart)
-
-    def _apply_pending_restart(self):
-        self._pending_restart = None
-        self.start()
+        self.stale = True
+        if self.running:
+            self.pause()
+        self.play_button.configure(text="Start")
+        self.status_label.configure(text="Settings changed \u00b7 press Start to run again")
+        self.clock_label.configure(text=f"Clock: {self.current_time / 60:.2f} h / "
+                                       f"{self.duration / 60:.0f} h  \u00b7  old run")
 
     # --------------------------------------------------------------- playback
     def start(self):
         self._generation += 1
         config = self._read_config()
         self._sync_labels()
+        self.stale = False
         self.simulation = EmergencyRoom(config).run()
         self.result = build_result(self.simulation)
         self.frames = self.simulation.timeline
@@ -478,7 +486,7 @@ class ERApp(ctk.CTk):
         if self.running:
             self.pause()
             return
-        if self.simulation is None or self.current_time >= self.duration - 1e-6:
+        if self.stale or self.simulation is None or self.current_time >= self.duration - 1e-6:
             self.start()
             return
         self._generation += 1

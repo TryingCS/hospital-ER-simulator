@@ -334,7 +334,8 @@ with his current patient, the indicators, and two charts: queue length by severi
 cumulative average wait. Sliders change λ, c, the run length, the severity mix and the
 playback speed. A "Compare runs & answers" card saves results, compares the four options
 at the current load, and searches for the number of doctors that reaches the 95 %
-target.
+target. The run starts only when the user presses Start (or Restart). A later change of
+a setting marks the run as old; the new settings apply at the next Start.
 
 ---
 

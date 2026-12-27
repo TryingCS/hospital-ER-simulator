@@ -116,8 +116,9 @@ time).
   wait, compliance, utilisation, best option).
 
 
-The simulation itself is instantaneous; the GUI plays back its recorded timeline,
-so parameters can be changed while it runs (the run restarts automatically).
+The simulation begins only when the user presses *Start* (or *Restart*). Changing a
+setting updates the load label and marks the last run as old; the run does not
+start again by itself.
 
 ## Files
 
