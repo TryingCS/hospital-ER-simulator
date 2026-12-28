@@ -1,5 +1,5 @@
 # Hospital Emergency Room — Triage Simulator
-
+![](image.png)
 Discrete-event simulation of an emergency room: patients arrive at random, a
 triage nurse assigns a severity level (critical / urgent / mild), patients wait
 in priority queues and doctors treat them in priority order (FIFO inside a
