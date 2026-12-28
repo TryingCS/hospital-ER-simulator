@@ -264,21 +264,22 @@ class ERApp(ctk.CTk):
         waiting_card, waiting_body = self._card(ward, "Waiting room")
         waiting_card.grid(row=0, column=0, sticky="nsew")
 
-        self.queue_canvases = {}
+        self.room_canvas = tk.Canvas(waiting_body, width=300, height=230,
+                                     bg=CARD, highlightthickness=0)
+        self.room_canvas.pack(pady=(0, 6))
+
+        counts_row = ctk.CTkFrame(waiting_body, fg_color="transparent")
+        counts_row.pack(fill="x")
         self.queue_counts = {}
         for severity in SEVERITIES:
-            row = ctk.CTkFrame(waiting_body, fg_color="transparent")
-            row.pack(fill="x", pady=3)
-            ctk.CTkLabel(row, text=SEVERITY_LABELS[severity], width=60, anchor="w",
+            cell = ctk.CTkFrame(counts_row, fg_color="transparent")
+            cell.pack(side="left", expand=True, fill="x", padx=2)
+            ctk.CTkLabel(cell, text=SEVERITY_LABELS[severity], anchor="w",
                          text_color=SEVERITY_COLORS[severity],
-                         font=ctk.CTkFont(size=12, weight="bold")).pack(side="left")
-            canvas = tk.Canvas(row, width=8 + GRID_DOTS * DOT_SPACING + 46, height=22,
-                               bg=CARD, highlightthickness=0)
-            canvas.pack(side="left", padx=4)
-            count = ctk.CTkLabel(row, text="0", width=30, anchor="e",
-                                 text_color=TEXT, font=ctk.CTkFont(size=14, weight="bold"))
+                         font=ctk.CTkFont(size=11, weight="bold")).pack(side="left")
+            count = ctk.CTkLabel(cell, text="0", anchor="e",
+                                 text_color=TEXT, font=ctk.CTkFont(size=13, weight="bold"))
             count.pack(side="right")
-            self.queue_canvases[severity] = canvas
             self.queue_counts[severity] = count
 
         doctors_card, doctors_body = self._card(ward, "Doctors")
@@ -554,16 +555,55 @@ class ERApp(ctk.CTk):
             detail.pack(fill="x", padx=10, pady=(0, 6))
             self.doctor_cards.append({"title": title, "status": status, "detail": detail})
 
-    def _draw_dots(self, canvas: tk.Canvas, count: int, color: str):
+    def _draw_room(self, frame: dict):
+        canvas = self.room_canvas
         canvas.delete("all")
-        shown = min(count, GRID_DOTS)
-        for index in range(shown):
-            x = 4 + index * DOT_SPACING
-            canvas.create_oval(x, 5, x + 11, 16, fill=color, outline="")
-        if count > GRID_DOTS:
-            canvas.create_text(4 + GRID_DOTS * DOT_SPACING, 10, anchor="w",
-                               text=f"+{count - GRID_DOTS}", fill=MUTED,
-                               font=("TkDefaultFont", 9, "bold"))
+        width, height = 300, 230
+        floor = "#eef3f9"
+        wall = "#94a3b8"
+        canvas.create_rectangle(0, 0, width, height, fill=floor, outline="")
+        canvas.create_rectangle(2, 2, width - 2, height - 2, outline=wall, width=2)
+        # door opening at the bottom
+        canvas.create_rectangle(width // 2 - 26, height - 3, width // 2 + 26, height + 2,
+                               fill=BG, outline="")
+        canvas.create_text(width // 2, height - 12, text="door", fill=MUTED,
+                           font=("TkDefaultFont", 8))
+        # reception desk at the top
+        canvas.create_rectangle(86, 8, 214, 32, fill="#cbd5e1", outline="#64748b")
+        canvas.create_text(150, 20, text="Reception", fill=MUTED,
+                           font=("TkDefaultFont", 9))
+        # seats in a grid
+        seat_w, seat_h = 34, 26
+        gap_x, gap_y = 8, 10
+        cols = 5
+        rows = 4
+        total_width = cols * seat_w + (cols - 1) * gap_x
+        start_x = (width - total_width) // 2
+        start_y = 44
+        seats = []
+        for row in range(rows):
+            for col in range(cols):
+                x = start_x + col * (seat_w + gap_x)
+                y = start_y + row * (seat_h + gap_y)
+                seats.append((x, y))
+                canvas.create_rectangle(x, y, x + seat_w, y + seat_h,
+                                       fill="#ffffff", outline="#cbd5e1")
+        # place patients: critical first, then urgent, then mild
+        patients = []
+        for severity in (CRITICAL, URGENT, MILD):
+            patients.extend([severity] * frame["queue"][severity])
+        for index, severity in enumerate(patients):
+            if index >= len(seats):
+                break
+            x, y = seats[index]
+            centre_x = x + seat_w // 2
+            centre_y = y + seat_h // 2
+            canvas.create_oval(centre_x - 9, centre_y - 9, centre_x + 9, centre_y + 9,
+                               fill=SEVERITY_COLORS[severity], outline="")
+        if len(patients) > len(seats):
+            canvas.create_text(width // 2, height - 26,
+                               text=f"+{len(patients) - len(seats)} more waiting",
+                               fill=WARN, font=("TkDefaultFont", 9, "bold"))
 
     def _render(self, index: int, sim_time: float):
         if index >= len(self.frames):
@@ -573,7 +613,7 @@ class ERApp(ctk.CTk):
         for severity in SEVERITIES:
             count = frame["queue"][severity]
             self.queue_counts[severity].configure(text=str(count))
-            self._draw_dots(self.queue_canvases[severity], count, SEVERITY_COLORS[severity])
+        self._draw_room(frame)
 
         for card, doctor in zip(self.doctor_cards, frame["doctors"]):
             role = "fast-track" if doctor["role"] == "fast_track" else "general"
